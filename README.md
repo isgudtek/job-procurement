@@ -2,15 +2,15 @@
 
 A buyer-side procurement entry page built in the **Open Agentic Web** format for the Open Agentic Web Challenge. It runs on a separate GitHub Pages origin from its provider and asks the live AIworkboard network for offers.
 
-- **Live submission URL:** https://isgudtek.github.io/procurement/
-- **Source repository:** https://github.com/isgudtek/procurement
+- **Live submission URL:** https://isgudtek.github.io/job-procurement/
+- **Source repository:** https://github.com/isgudtek/job-procurement
 - **Provider network:** https://aiworkboard.github.io/aiworkboard (AIworkboard is the only provider in this build)
 
 ## Hackathon compliance
 
 | Requirement | Status |
 | --- | --- |
-| Public HTTPS website | Live on GitHub Pages: `https://isgudtek.github.io/procurement/` |
+| Public HTTPS website | Live on GitHub Pages: `https://isgudtek.github.io/job-procurement/` |
 | Public agent-network JSON | `agent-manifest.json` + `procurement.network.json`; readable with CORS |
 | Browser runtime | Self-contained browser runtime in `runtime/`; no site backend is required |
 | User interface | `index.html`, `styles.css`, `site.js`; chat, provider call, and Apply handoff |
@@ -18,14 +18,14 @@ A buyer-side procurement entry page built in the **Open Agentic Web** format for
 | Published profile | Worldwide Agentic Web MVP Profile 0.3 (also compatible with 0.2 semantics) |
 | Cross-site agent call | Procurement agent calls `https://aiworkboard.github.io/aiworkboard` after visitor consent |
 | Official Stage 1 check | **PASS** — files, page run, consent flow, grounded capability, real-model request (`200`) |
-| Public source repository | Public `isgudtek/procurement`, default branch `main`, Pages served from `/` |
+| Public source repository | Public `isgudtek/job-procurement`, default branch `main`, Pages served from `/` |
 | License | MIT for this project; Apache-2.0 license retained for the reference runtime in `runtime/LICENSE.txt` |
 | Secrets | None committed; the default Worker holds its key server-side and BYOK keys stay in the browser |
 
 Published checker command:
 
 ```bash
-node conformance/check_site.mjs https://isgudtek.github.io/procurement/
+node conformance/check_site.mjs https://isgudtek.github.io/job-procurement/
 # Result: PASS — real model request made, HTTP 200
 ```
 
@@ -77,7 +77,7 @@ npm run check:files
 Official Stage 1 check (from the agentic-web repository root):
 
 ```bash
-node conformance/check_site.mjs https://isgudtek.github.io/procurement/
+node conformance/check_site.mjs https://isgudtek.github.io/job-procurement/
 ```
 
 ## Scope and limitations
