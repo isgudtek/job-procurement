@@ -1,0 +1,12 @@
+{
+  "name": "isgudtek-procurement",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sourcing Desk — an Open Agentic Web procurement entry page that calls AIworkboard as a provider network.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "check:files": "node --check site.js && node --check site-actions.js && node --check procurement-state.js && node --check bridge/bridge-actions.js && node --check runtime/nano.js"
+  }
+}
