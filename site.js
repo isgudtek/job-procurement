@@ -103,39 +103,289 @@ function classifyLink(href) {
   }
 }
 
-function collectLinks() {
-  const found = new Map();
+const GENERIC_LINK_TEXT =
+  /^(?:apply|apply\s+link|apply\s+now|job\s+details?|view\s+(?:job\s+)?details?|details?|open|open\s+job\s+details?|link|here|view\s+job|job\s+link)$/i;
+const GENERIC_WORDS =
+  /\b(?:apply|apply link|apply now|job details?|view (?:job )?details?|details?|open|link|here|view job|job link)\b/gi;
+const PAY_PATTERN =
+  /\$\s?\d[\d,]*(?:\s?[–—-]\s?\$?\d[\d,]*)?(?:\s*(?:\/\s*(?:hr|hour|task|yr)|one[-\s]time|per\s+(?:hour|hr|task|year|month)))?|\bpay not listed\b|\bunlisted pay\b/i;
+const PLATFORMS = [
+  { name: "Mercor", pattern: /\bmercor\b/i, host: /(?:^|\.)mercor\.com$/i },
+  { name: "Micro1", pattern: /\bmicro\s*1\b/i, host: /(?:^|\.)micro1\.ai$/i },
+  { name: "Begun", pattern: /\bbegun\b/i, host: /(?:^|\.)begun\.com$/i },
+  { name: "Terac", pattern: /\bterac\b/i, host: /(?:^|\.)terac\.com$/i },
+];
+
+function cleanText(text) {
+  return String(text || "").replace(/\s+/g, " ").trim();
+}
+
+function cleanAnchorLabel(text) {
+  return cleanText(text).replace(/^[\s·•|:–—-]+|[\s·•|:–—-]+$/g, "");
+}
+
+function isUrlLike(text) {
+  return /^https?:\/\//i.test(text) || /^www\./i.test(text) || /^[\w.-]+\.[a-z]{2,}\//i.test(text);
+}
+
+function isGenericLabel(text) {
+  return !text || GENERIC_LINK_TEXT.test(text) || isUrlLike(text);
+}
+
+function isGenericSegment(segment) {
+  const stripped = segment.text.replace(GENERIC_WORDS, "").replace(/[\s·•|:–,.;-]/g, "");
+  return !stripped;
+}
+
+function anchorsFor(node) {
+  if (node.nodeType === 1 && node.matches?.("a[href]")) return [node];
+  return node.querySelectorAll ? [...node.querySelectorAll("a[href]")] : [];
+}
+
+function messageSegments(message) {
+  const root = message.querySelector(".ns-rich") || message;
+  const segments = [];
+
+  const push = (text, anchors) => {
+    const clean = cleanText(text);
+    if (clean && anchors.length) segments.push({ text: clean, anchors });
+  };
+
+  const walk = (node) => {
+    for (const child of node.children) {
+      const tag = child.tagName;
+      if (tag === "UL" || tag === "OL") {
+        for (const item of child.children) {
+          if (item.tagName === "LI") push(item.textContent, anchorsFor(item));
+          else walk(item);
+        }
+      } else if (["LI", "TD", "TH", "H1", "H2", "H3", "H4", "H5", "H6", "PRE"].includes(tag)) {
+        push(child.textContent, anchorsFor(child));
+      } else if (tag === "P") {
+        let buffer = [];
+        const flush = () => {
+          const anchors = buffer.flatMap((part) => anchorsFor(part));
+          push(buffer.map((part) => part.textContent || "").join(""), anchors);
+          buffer = [];
+        };
+        for (const part of child.childNodes) {
+          if (part.nodeType === 1 && part.tagName === "BR") flush();
+          else buffer.push(part);
+        }
+        flush();
+      } else if (tag === "TABLE") {
+        for (const row of child.querySelectorAll("tr")) {
+          for (const cell of row.children) push(cell.textContent, anchorsFor(cell));
+        }
+      } else if (["DIV", "SECTION", "ARTICLE", "BLOCKQUOTE", "DETAILS"].includes(tag)) {
+        walk(child);
+      }
+    }
+  };
+  walk(root);
+
+  if (!segments.length) {
+    const anchors = anchorsFor(root);
+    if (anchors.length) push(root.textContent, anchors);
+  }
+  return segments;
+}
+
+function classifyAnchors(segment) {
+  const entries = [];
+  for (const anchor of segment.anchors) {
+    const href = anchor.href;
+    const kind = classifyLink(href);
+    if (!kind) continue;
+    let host = "";
+    try {
+      host = new URL(href).hostname.replace(/^www\./, "");
+    } catch {
+      continue;
+    }
+    if (entries.some((entry) => entry.href === href)) continue;
+    const label = cleanAnchorLabel(shorten(anchor.textContent || "", 110));
+    entries.push({ href, kind, label, host });
+  }
+  return entries;
+}
+
+function payFromText(text) {
+  const match = text.match(PAY_PATTERN);
+  return match ? cleanText(match[0]) : "";
+}
+
+function marketFromHost(host) {
+  for (const platform of PLATFORMS) {
+    if (platform.host.test(host)) return platform.name;
+  }
+  return "";
+}
+
+function marketFromText(text) {
+  for (const platform of PLATFORMS) {
+    if (platform.pattern.test(text)) return platform.name;
+  }
+  return "";
+}
+
+function titleFromText(text, pay) {
+  let source = text.replace(/https?:\/\/\S+/gi, " ");
+  if (pay) {
+    const index = source.toLowerCase().indexOf(pay.toLowerCase());
+    if (index > 0) source = source.slice(0, index);
+  }
+  const platformNames = PLATFORMS.map((platform) => platform.name).join("|");
+  source = source
+    .replace(/\b(?:role|title|position)\s*[:\-]\s*/i, "")
+    .replace(new RegExp(`\\s+(?:at|on|via)\\s+(?:${platformNames})\\b.*$`, "i"), "")
+    .replace(new RegExp(`\\s*[—–|,;\\-]\\s*(?:${platformNames})\\b.*$`, "i"), "")
+    .replace(new RegExp(`\\s*\\((?:${platformNames})\\)\\s*$`, "i"), "");
+  const piece =
+    source
+      .split(/\s*[—–|]\s*|\s+-\s+/)
+      .map((part) => cleanAnchorLabel(part))
+      .find((part) => part && !isGenericLabel(part)) || "";
+  return shorten(piece, 110);
+}
+
+function contextForSegment(segment, entries, fallback) {
+  const detailEntries = entries.filter((entry) => entry.kind === "detail");
+  const applyEntries = entries.filter((entry) => entry.kind === "apply");
+  const meaningful = (list) =>
+    list.map((entry) => entry.label).filter((label) => label && !isGenericLabel(label) && !isUrlLike(label));
+  const pay = payFromText(segment.text);
+  const market =
+    marketFromText(segment.text) ||
+    applyEntries.map((entry) => marketFromHost(entry.host)).find(Boolean) ||
+    "";
+  let title = meaningful(detailEntries)[0] || meaningful(entries)[0] || "";
+  if (!title) title = titleFromText(segment.text, pay);
+  if (title && (isGenericLabel(title) || /https?:\/\//i.test(title))) title = "";
+  const context = { title, pay, market };
+  const generic = isGenericSegment(segment);
+  const canInherit =
+    fallback &&
+    (generic ? !market || market === fallback.market : !title && !market && !pay);
+  if (canInherit) {
+    context.title = context.title || fallback.title;
+    context.pay = context.pay || fallback.pay;
+    context.market = context.market || fallback.market;
+  }
+  return context;
+}
+
+function collectOffers() {
+  const offers = [];
+
   for (const message of document.querySelectorAll("#ns-msgs .ns-msg.bot")) {
-    const anchors = message.querySelectorAll("a[href]");
-    for (const anchor of anchors) {
-      const href = anchor.href;
-      const kind = classifyLink(href);
-      if (!kind) continue;
-      const label = shorten(anchor.textContent || "", 110) || (kind === "apply" ? "Apply link" : "View job details");
-      if (!found.has(href)) {
-        found.set(href, {
-          href,
-          label,
-          kind,
-          host: new URL(href).hostname.replace(/^www\./, ""),
-          displayUrl: shorten(href, 125),
-        });
+    if (message.matches(".ns-consent, .ns-turn-status, .ns-linker, .ns-private-note")) continue;
+    let lastContext = null;
+    let lastOffer = null;
+
+    for (const segment of messageSegments(message)) {
+      const entries = classifyAnchors(segment);
+      if (!entries.length) continue;
+      const detailEntries = entries.filter((entry) => entry.kind === "detail");
+      const applyEntries = entries.filter((entry) => entry.kind === "apply");
+      const context = contextForSegment(segment, entries, lastContext);
+      if (context.title || context.pay || context.market) lastContext = context;
+
+      if (applyEntries.length) {
+        for (const apply of applyEntries) {
+          const detail = detailEntries.shift();
+          if (!detail && lastOffer && !lastOffer.applyHref && !lastOffer.detailHref) {
+            lastOffer.applyHref = apply.href;
+            lastOffer.host = apply.host;
+            lastOffer.displayUrl = shorten(apply.href, 125);
+            lastOffer.kind = "apply";
+            lastOffer.title = lastOffer.title || context.title;
+            lastOffer.pay = lastOffer.pay || context.pay;
+            lastOffer.market = lastOffer.market || context.market || marketFromHost(apply.host);
+            continue;
+          }
+          const offer = {
+            applyHref: apply.href,
+            detailHref: detail ? detail.href : null,
+            title: context.title,
+            pay: context.pay,
+            market: context.market || marketFromHost(apply.host),
+            host: apply.host,
+            displayUrl: shorten(apply.href, 125),
+            kind: "apply",
+          };
+          offers.push(offer);
+          lastOffer = offer;
+        }
+      } else if (detailEntries.length) {
+        for (const detail of detailEntries) {
+          const offer = {
+            applyHref: null,
+            detailHref: detail.href,
+            title: context.title || (isGenericLabel(detail.label) ? "" : detail.label),
+            pay: context.pay,
+            market: context.market,
+            host: detail.host,
+            displayUrl: shorten(detail.href, 125),
+            kind: "detail",
+          };
+          offers.push(offer);
+          lastOffer = offer;
+        }
       }
     }
   }
-  return [...found.values()].sort((a, b) => (a.kind === "apply" ? 0 : 1) - (b.kind === "apply" ? 0 : 1));
+
+  const unique = [];
+  for (const offer of offers) {
+    const key = offer.applyHref || offer.detailHref;
+    if (!key) continue;
+    const existing =
+      unique.find((entry) => entry.applyHref === offer.applyHref && entry.applyHref) ||
+      unique.find((entry) => entry.detailHref && entry.detailHref === offer.detailHref) ||
+      (offer.applyHref && offer.title
+        ? unique.find(
+            (entry) =>
+              !entry.applyHref &&
+              entry.title === offer.title &&
+              (!offer.market || !entry.market || offer.market === entry.market),
+          )
+        : null);
+    if (existing) {
+      existing.title = existing.title || offer.title;
+      existing.pay = existing.pay || offer.pay;
+      existing.market = existing.market || offer.market;
+      if (!existing.applyHref && offer.applyHref) {
+        existing.applyHref = offer.applyHref;
+        existing.host = offer.host;
+        existing.displayUrl = offer.displayUrl;
+        existing.kind = "apply";
+      }
+      continue;
+    }
+    unique.push({
+      ...offer,
+      title: offer.title || "",
+      pay: offer.pay || "",
+      market: offer.market || "",
+      acceptHref: offer.applyHref || offer.detailHref,
+    });
+  }
+
+  return unique.sort((left, right) => (left.kind === "apply" ? 0 : 1) - (right.kind === "apply" ? 0 : 1));
 }
 
-function renderHandoff(links) {
+function renderHandoff(offers) {
   const list = document.querySelector("#handoff-list");
   const empty = document.querySelector("#handoff-empty");
   const count = document.querySelector("#handoff-count");
   if (!list || !empty || !count) return;
-  count.textContent = `${links.length} link${links.length === 1 ? "" : "s"}`;
-  empty.hidden = links.length > 0;
+  count.textContent = `${offers.length} offer${offers.length === 1 ? "" : "s"}`;
+  empty.hidden = offers.length > 0;
   list.replaceChildren();
 
-  for (const item of links.slice(0, 8)) {
+  for (const item of offers.slice(0, 8)) {
+    const key = item.acceptHref || item.applyHref || item.detailHref;
     const article = document.createElement("article");
     article.className = "handoff-item";
 
@@ -151,53 +401,81 @@ function renderHandoff(links) {
 
     const title = document.createElement("p");
     title.className = "handoff-title";
-    title.textContent = item.label;
+    const titleText = item.title || (item.kind === "apply" ? "Offer" : "Job details");
+    if (item.detailHref && item.applyHref) {
+      const link = document.createElement("a");
+      link.href = item.detailHref;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = titleText;
+      title.append(link);
+    } else {
+      title.textContent = titleText;
+    }
+
+    const facts = document.createElement("p");
+    facts.className = "handoff-facts";
+    if (item.pay) {
+      const pay = document.createElement("span");
+      pay.className = "handoff-pay";
+      pay.textContent = item.pay;
+      facts.append(pay);
+    }
+    if (item.market) {
+      const market = document.createElement("span");
+      market.className = "handoff-market";
+      market.textContent = item.market;
+      facts.append(market);
+    }
 
     const url = document.createElement("p");
     url.className = "handoff-url";
     url.textContent = item.displayUrl;
 
     const button = document.createElement("a");
-    button.className = `handoff-btn${item.kind === "detail" ? " detail-btn" : ""}${accepted.has(item.href) ? " is-accepted" : ""}`;
-    button.href = item.href;
+    button.className = `handoff-btn${item.kind === "detail" ? " detail-btn" : ""}${accepted.has(key) ? " is-accepted" : ""}`;
+    button.href = key;
     button.target = "_blank";
     button.rel = "noopener noreferrer";
-    button.textContent = accepted.has(item.href)
+    button.textContent = accepted.has(key)
       ? "Accepted — opened in new tab"
       : item.kind === "apply"
         ? "Accept & open apply link"
         : "Open job details";
-    if (accepted.has(item.href)) {
+    if (accepted.has(key)) {
       button.removeAttribute("href");
       button.setAttribute("aria-disabled", "true");
     } else {
       button.addEventListener("click", () => {
-        accepted.add(item.href);
+        accepted.add(key);
         const status = document.querySelector("#handoff-status");
         if (status) {
+          const label = item.title ? ` for ${shorten(item.title, 60)}` : "";
           status.textContent =
             item.kind === "apply"
-              ? `Apply link accepted — opened ${item.host} in a new tab. Nothing was submitted for you.`
-              : `Job details opened on ${item.host}. Use the apply link inside if you decide to apply.`;
+              ? `Apply link${label} accepted — opened ${item.host} in a new tab. Nothing was submitted for you.`
+              : `Job details${label} opened on ${item.host}. Use the apply link inside if you decide to apply.`;
         }
         window.setTimeout(() => {
-          renderHandoff(collectLinks());
-          updateStages();
+          const next = collectOffers();
+          renderHandoff(next);
+          updateStages(next);
         }, 0);
         document.querySelector("#handoff")?.classList.add("is-used");
         document.querySelector("#handoff")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       });
     }
 
-    article.append(meta, title, url, button);
+    article.append(meta, title);
+    if (facts.childNodes.length) article.append(facts);
+    article.append(url, button);
     list.append(article);
   }
 }
 
-function updateStages() {
+function updateStages(offers = collectOffers()) {
   const userCount = document.querySelectorAll("#ns-msgs .ns-msg.user").length;
-  const links = collectLinks();
-  const active = userCount === 0 ? 0 : links.length === 0 ? 1 : accepted.size === 0 ? 2 : 3;
+  const active = userCount === 0 ? 0 : offers.length === 0 ? 1 : accepted.size === 0 ? 2 : 3;
   document.querySelectorAll("#stage-list [data-stage]").forEach((item, index) => {
     item.classList.toggle("is-done", index < active);
     item.classList.toggle("is-active", index === active);
@@ -218,9 +496,9 @@ function processMessages() {
   }
   lastUserCount = userCount;
 
-  const links = collectLinks();
-  renderHandoff(links);
-  updateStages();
+  const offers = collectOffers();
+  renderHandoff(offers);
+  updateStages(offers);
 }
 
 function scheduleProcess() {
