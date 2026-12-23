@@ -1,5 +1,5 @@
 {
-  "brand": "Sourcing Desk \u2014 Open Procurement",
+  "brand": "Sourcing Desk — Open Procurement",
   "networks": [
     {
       "name": "procurement",
@@ -27,7 +27,8 @@
     "byok_router": "https://api.tokenfactory.eu-south1.nebius.com/v1"
   },
   "allowed_peers": [
-    "https://aiworkboard.github.io"
+    "https://aiworkboard.github.io",
+    "https://isgudtek.github.io"
   ],
   "peer_policy": {
     "mode": "closed",

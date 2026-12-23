@@ -1,6 +1,8 @@
 {
   "version": 1,
   "networks": {
-    "procurement": {}
+    "procurement": {
+      "oaw_directory": "https://isgudtek.github.io/oaw-directory/oaw_directory"
+    }
   }
 }
