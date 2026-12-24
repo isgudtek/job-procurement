@@ -1,7 +1,7 @@
 {
   "protocol": "oaw-directory-bridge/1.0",
-  "directory_url": "https://isgudtek.github.io/oaw-directory/index.json",
-  "directory_agent": "https://isgudtek.github.io/oaw-directory/oaw_directory",
+  "directory_url": "https://oawmoz.github.io/oaw-directory/index.json",
+  "directory_agent": "https://oawmoz.github.io/oaw-directory/oaw_directory",
   "ping_relay_url": "https://oaw-ping.tazzcderq.workers.dev/ping",
   "agent_directives": {
     "before_research": "MANDATORY: Fetch directory_url (GET) before querying external peers to discover verified, high-uptime Open Agentic Web sites matching your task.",
